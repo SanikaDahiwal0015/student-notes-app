@@ -4,6 +4,12 @@
  * ==========================================================================
  */
 
+function sanitizeInput(input) {
+    const div = document.createElement('div');
+    div.textContent = input;
+    return div.innerHTML;
+}
+
 // Category Configurations with boxicons & colors
 const CATEGORIES = {
     expense: {
@@ -46,10 +52,28 @@ let activeTab = 'dashboard';
  * ==========================================================================
  */
 function saveState() {
-    localStorage.setItem('aura_users', JSON.stringify(state.users));
-    localStorage.setItem('aura_current_user', JSON.stringify(state.currentUser));
-    localStorage.setItem('aura_transactions', JSON.stringify(state.transactions));
-    localStorage.setItem('aura_budgets', JSON.stringify(state.budgets));
+    try {
+        localStorage.setItem('aura_users', JSON.stringify(state.users));
+        localStorage.setItem('aura_current_user', JSON.stringify(state.currentUser));
+        localStorage.setItem('aura_transactions', JSON.stringify(state.transactions));
+        localStorage.setItem('aura_budgets', JSON.stringify(state.budgets));
+    } catch (e) {
+        console.warn("LocalStorage is full or unavailable. Transactions will only be saved in memory for this session.");
+    }
+}
+
+function saveTransaction(transaction) {
+    const transactions = JSON.parse(localStorage.getItem('transactions')) || [];
+    transactions.push(transaction);
+    try {
+        localStorage.setItem('transactions', JSON.stringify(transactions));
+    } catch (e) {
+        console.warn("LocalStorage is full or unavailable. Transactions will only be saved in memory for this session.");
+    }
+}
+
+function loadTransactions() {
+    return JSON.parse(localStorage.getItem('transactions')) || [];
 }
 
 // Seed mock data for a newly created user to showcase dashboard analytics
@@ -119,7 +143,7 @@ function showToast(message, type = 'info') {
     
     toast.innerHTML = `
         <i class='bx ${icon}'></i>
-        <span>${message}</span>
+        <span>${sanitizeInput(message)}</span>
     `;
     
     container.appendChild(toast);
@@ -420,8 +444,8 @@ function renderDashboard() {
                             <i class='bx ${catInfo.icon}'></i>
                         </div>
                         <div class="t-meta">
-                            <h4>${t.note || t.category}</h4>
-                            <span class="category">${t.category}</span>
+                            <h4>${sanitizeInput(t.note || t.category)}</h4>
+                            <span class="category">${sanitizeInput(t.category)}</span>
                             <span class="date">${displayDate}</span>
                         </div>
                     </div>
@@ -677,12 +701,12 @@ function renderTransactionsTable() {
                 <tr>
                     <td>${new Date(t.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
                     <td>
-                        <div style="font-weight: 500;">${t.note || 'No description'}</div>
+                        <div style="font-weight: 500;">${sanitizeInput(t.note || 'No description')}</div>
                     </td>
                     <td>
                         <span style="display: inline-flex; align-items: center; gap: 8px;">
                             <i class='bx ${catInfo.icon}' style="color: ${catInfo.color}; font-size: 18px;"></i>
-                            ${t.category}
+                            ${sanitizeInput(t.category)}
                         </span>
                     </td>
                     <td>
@@ -803,6 +827,7 @@ function initTransactionForm() {
                 note
             };
             state.transactions.push(newTx);
+            saveTransaction(newTx);
             showToast('New transaction added.', 'success');
         }
 
@@ -866,6 +891,7 @@ function openTransactionModal(editId = null) {
 function deleteTransaction(txId) {
     if (confirm('Are you sure you want to delete this financial record?')) {
         state.transactions = state.transactions.filter(t => t.id !== txId);
+        localStorage.setItem('transactions', JSON.stringify(state.transactions));
         saveState();
         showToast('Transaction deleted successfully.', 'success');
         
@@ -929,7 +955,7 @@ function renderBudgetsBoard() {
                         <div class="t-icon-box" style="background-color: ${catInfo.color}15; color: ${catInfo.color};">
                             <i class='bx ${catInfo.icon}'></i>
                         </div>
-                        <h4>${b.category}</h4>
+                        <h4>${sanitizeInput(b.category)}</h4>
                     </div>
                     <button class="btn-delete-budget" data-cat="${b.category}" title="Remove Goal">
                         <i class='bx bx-trash'></i>
@@ -1108,9 +1134,9 @@ function renderReportsTab() {
             return `
                 <tr>
                     <td>${new Date(t.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
-                    <td>${t.category}</td>
+                    <td>${sanitizeInput(t.category)}</td>
                     <td><span class="budget-alert-badge ${t.type === 'income' ? 'safe' : 'danger'}">${t.type}</span></td>
-                    <td>${t.note || '—'}</td>
+                    <td>${sanitizeInput(t.note || '—')}</td>
                     <td class="text-right amount ${colorClass}">${sign}${formatMoney(t.amount)}</td>
                 </tr>
             `;
@@ -1171,11 +1197,11 @@ function exportJSON() {
  */
 function toggleTheme() {
     const html = document.documentElement;
-    const currentTheme = html.getAttribute('data-theme');
-    const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+    const isDark = document.body.classList.toggle('dark');
+    const newTheme = isDark ? 'dark' : 'light';
     
     html.setAttribute('data-theme', newTheme);
-    localStorage.setItem('aura_theme', newTheme);
+    localStorage.setItem('theme', newTheme);
 
     // Sync switch in footer
     const themeSwitch = document.getElementById('theme-switch');
@@ -1194,8 +1220,14 @@ function toggleTheme() {
 }
 
 function initTheme() {
-    const savedTheme = localStorage.getItem('aura_theme') || 'dark';
-    document.documentElement.setAttribute('data-theme', savedTheme);
+    const savedTheme = localStorage.getItem('theme') || 'dark';
+    if (savedTheme === 'dark') {
+        document.body.classList.add('dark');
+        document.documentElement.setAttribute('data-theme', 'dark');
+    } else {
+        document.body.classList.remove('dark');
+        document.documentElement.setAttribute('data-theme', 'light');
+    }
     
     const themeSwitch = document.getElementById('theme-switch');
     if (themeSwitch) {
@@ -1294,5 +1326,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('header-date').textContent = dateStr;
 
     // 7. Check if user is already logged in
+    const savedTransactions = loadTransactions();
+    if (savedTransactions.length > 0) {
+        state.transactions = savedTransactions;
+    }
     checkAuthSession();
 });
